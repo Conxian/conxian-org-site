@@ -1,0 +1,38 @@
+name: Deploy to DigitalOcean App Platform
+
+# conxian.org is served from a DigitalOcean App Platform static site whose
+# source is a plain `git` clone (repo_clone_url + branch) rather than an
+# OAuth-connected GitHub source, so DigitalOcean does not auto-deploy on push.
+# This workflow restores the merge-to-live path: every push to main triggers a
+# fresh DO build+deploy of the latest main.
+
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-conxian-org
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Trigger App Platform deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger DigitalOcean App Platform deployment
+        env:
+          DO_API_TOKEN: ${{ secrets.DIGITAL_OCEAN_API_KEY }}
+        run: |
+          if [ -z "$DO_API_TOKEN" ]; then
+            echo "::error::DIGITAL_OCEAN_API_KEY secret is not configured."
+            exit 1
+          fi
+          curl -sS --fail-with-body -X POST \
+            -H "Authorization: Bearer ${DO_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            "https://api.digitalocean.com/v2/apps/94345784-cb7c-43e6-be1f-6d380f95eeb2/deployments" \
+            -d '{"force_build": true}'
