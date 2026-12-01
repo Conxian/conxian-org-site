@@ -39,6 +39,7 @@ export default defineConfig({
 					label: 'Architecture & Governance',
 					items: [
 						{ label: 'Portfolio Boundaries', slug: 'docs/architecture' },
+						{ label: 'Governance Defaults', slug: 'docs/governance' },
 						{ label: 'Environment Setup & Routing', slug: 'docs/environment-setup' },
 						{ label: 'Domain Separation', slug: 'docs/domain-firewall' },
 						{ label: 'CLI Installer', slug: 'docs/cli-installer' },

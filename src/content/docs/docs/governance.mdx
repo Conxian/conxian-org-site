@@ -1,0 +1,53 @@
+---
+title: Governance defaults & dynamic parameters
+description: Recommended v0 governance defaults and the dynamic parameter register for the Conxian protocol boundary.
+---
+
+## Status
+
+Recommended starting defaults for the Conxian governance model — **v0 / recommended / not-live**. They feed the `conxius-platform` boundary and the protocol handoff in `#1167`; none of them changes a contract by itself. The governance registry reports **0 production-supported** rows and the taxonomy lock is **empty by design**: these are decision inputs, not a claim that anything is switched on.
+
+Source: `GOVERNANCE_DEFAULTS_AND_DYNAMIC_PARAMETERS_2026_11_30.md`.
+
+## Six decision defaults
+
+| Decision | Recommended default | Class |
+| :--- | :--- | :--- |
+| Taxonomy publisher | A provider repository publishes `conxian.governance-taxonomy.v1`; the platform lock only *accepts* it. The lock is empty until a provider publishes — the platform never invents a version. | Safety |
+| Anchoring | Two Bitcoin-referencing families: `stacks-burn` (Stacks burn-block height, default for routine records, ≥1 Bitcoin confirmation) and `bitcoin-l1` (native Bitcoin height, high-value binding, ≥6 confirmations). | Safety |
+| Community DAO ownership | Input to `#1167`, not decided here. Recommended: bicameral (contributor + operator houses), proof-of-contribution franchise, founding docs in a community repository (not `conxian-business`). | Client |
+| Actor signature verification | `secp256k1-schnorr` (BIP-340) default, `ed25519` allowed, RFC-8785 JCS canonicalization, 15-minute binding expiry. **Presence-only today** — shape-checked, not yet cryptographically verified. | Safety |
+| Live observe adapters | Read-only, no vendor SDK. Snapshot is never promotable; Clarity is the only Bitcoin-anchored promotable path. | Safety |
+| Lightning / bitcoin-rooted proof | A `bitcoinRooted:true` claim requires a fresh two-probe (bitcoind `verificationprogress ≥ 0.999` and lightningd `getinfo`). Until then those rows stay unavailable. | Safety |
+
+## Dynamic parameter register (v0)
+
+Every economic number is named, bounded, oracle-driven and hysteretic, split into three classes:
+
+- **S — Safety / finality:** correctness the platform may enforce (signature algorithms, anchor semantics, staleness, replay/expiry).
+- **C — Client-owned policy:** quorum, thresholds, voting weight. The platform ships no default.
+- **M — Market / dynamic:** fees, tier thresholds, load factor, subscription ladder, price index. Oracle-driven, bounded, hysteretic.
+
+| Parameter | Default | Class |
+| :--- | :--- | :--- |
+| Anchor family (routine / binding) | `stacks-burn` ≥1 conf / `bitcoin-l1` ≥6 conf | S |
+| Evidence staleness (on-chain / off-chain) | 30 min / 60 min | S |
+| Binding action expiry | 15 min | S |
+| Signature algorithms | `secp256k1-schnorr`, `ed25519` | S |
+| Settlement fee tiers | 50 / 25 / 15 / 10 bps (floor 10 bps) | M |
+| Managed gateway | $200/mo + $0.01 relay + $0.05 RWA + $0.10 settlement | M |
+| Nexus subscription ladder | Free 0 sats / Pro 100k / Enterprise 1M (50k / 500k / 5M signatures) | M |
+| Quorum, threshold, voting weight | no platform default (client-owned) | C |
+| Challenge window | 72 h (bound 24–168 h) | M |
+
+Fee and ladder figures run in **shadow mode** — computed and logged, not applied — until there is real demand, the same fail-closed posture as the capability registry.
+
+## Bootstrapping
+
+The minimum viable default set that is safe to adopt now:
+
+1. Adopt the **S** defaults as-is (anchor families, 1/6 confirmations, 30/60-minute staleness, 15-minute binding expiry, BIP-340 + Ed25519).
+2. Keep fee and ladder **M** defaults at verified current values, running in shadow mode until real demand exists.
+3. Do not set a governance taxonomy version until a provider publishes one — the empty lock is correct.
+4. Fix the Lightning node before any `bitcoinRooted` claim — those rows stay unavailable until the two-probe passes.
+5. Defer DAO ownership to `#1167` with the bicameral default as the starting proposal.
