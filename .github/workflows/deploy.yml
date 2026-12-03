@@ -5,34 +5,138 @@ name: Deploy to DigitalOcean App Platform
 # OAuth-connected GitHub source, so DigitalOcean does not auto-deploy on push.
 # This workflow restores the merge-to-live path: every push to main triggers a
 # fresh DO build+deploy of the latest main.
+#
+# Until now the job fired the API call and exited. It could not tell an active
+# deployment from a failed one, and it left no record of what was deployed. It
+# now waits for the deployment phase, asserts the live surface answers, and
+# emits the contract-spine manifest and verification result
+# (conxian-business#2392).
 
 on:
   push:
     branches: [ main ]
 
 permissions:
-  contents: read
+  # `contents: write` is only for publishing the deployment manifest to the
+  # `deployment-manifests` branch. The deploy itself needs no write access.
+  contents: write
 
 concurrency:
   group: deploy-conxian-org
   cancel-in-progress: false
 
+env:
+  DO_APP_ID: 94345784-cb7c-43e6-be1f-6d380f95eeb2
+  LIVE_URL: https://conxian.org/
+
 jobs:
   deploy:
     name: Trigger App Platform deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Trigger DigitalOcean App Platform deployment
+        id: trigger
         env:
           DO_API_TOKEN: ${{ secrets.DIGITAL_OCEAN_API_KEY }}
         run: |
-          if [ -z "$DO_API_TOKEN" ]; then
+          set -euo pipefail
+          if [ -z "${DO_API_TOKEN}" ]; then
             echo "::error::DIGITAL_OCEAN_API_KEY secret is not configured."
             exit 1
           fi
-          curl -sS --fail-with-body -X POST \
+          response=$(curl -sS --fail-with-body -X POST \
             -H "Authorization: Bearer ${DO_API_TOKEN}" \
             -H "Content-Type: application/json" \
-            "https://api.digitalocean.com/v2/apps/94345784-cb7c-43e6-be1f-6d380f95eeb2/deployments" \
-            -d '{"force_build": true}'
+            "https://api.digitalocean.com/v2/apps/${DO_APP_ID}/deployments" \
+            -d '{"force_build": true}')
+          # Parsed, not grepped: the response carries several `id` fields and
+          # `head -1` would depend on key ordering.
+          deployment_id=$(printf '%s' "${response}" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployment"]["id"])')
+          if [ -z "${deployment_id}" ]; then
+            echo "::error::the App Platform response carried no deployment id"
+            exit 1
+          fi
+          echo "deployment-id=${deployment_id}" >> "${GITHUB_OUTPUT}"
+          echo "deployment ${deployment_id} requested"
+
+      - name: Wait for the deployment to become active
+        env:
+          DO_API_TOKEN: ${{ secrets.DIGITAL_OCEAN_API_KEY }}
+          DEPLOYMENT_ID: ${{ steps.trigger.outputs.deployment-id }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 36); do
+            phase=$(curl -fsS -H "Authorization: Bearer ${DO_API_TOKEN}" \
+              "https://api.digitalocean.com/v2/apps/${DO_APP_ID}/deployments/${DEPLOYMENT_ID}" \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployment"]["phase"])')
+            echo "deployment ${DEPLOYMENT_ID} phase: ${phase} (${i}/36)"
+            case "${phase}" in
+              ACTIVE) echo "deployment active"; exit 0 ;;
+              ERROR|CANCELED|SUPERSEDED)
+                echo "::error::deployment ended: ${phase}"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::deployment did not finish in 6 minutes"
+          exit 1
+
+      - name: Checkout the deployed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read the site version
+        id: version
+        run: |
+          set -euo pipefail
+          echo "value=$(python3 -c "import json;print(json.load(open('package.json'))['version'])")" >> "${GITHUB_OUTPUT}"
+
+      - name: Assert the live site answers
+        run: |
+          set -euo pipefail
+          body=$(curl -fsS --max-time 20 "${LIVE_URL}") || {
+            echo "::error::${LIVE_URL} did not answer"; exit 1; }
+          if [ -z "${body}" ]; then
+            echo "::error::${LIVE_URL} returned an empty body"; exit 1
+          fi
+          echo "live surface answered with $(printf '%s' "${body}" | wc -c) bytes"
+
+      - name: Archive the deployed tree
+        id: archive
+        run: |
+          set -euo pipefail
+          git archive --format=tar HEAD > "${RUNNER_TEMP}/org-site.tar"
+          echo "path=${RUNNER_TEMP}/org-site.tar" >> "${GITHUB_OUTPUT}"
+
+      - name: Emit the deployment manifest and verification result
+        uses: Conxian/.github/actions/emit-deployment-manifest@25214fcf4f1b09b056fda5b840b1f587a3617280
+        with:
+          repo: ${{ github.repository }}
+          service: org-site
+          version: ${{ steps.version.outputs.value }}
+          commit-sha: ${{ github.sha }}
+          trigger: push
+          artifact: ${{ steps.archive.outputs.path }}
+          artifact-type: static-site
+          artifact-name: conxian-org-site
+          artifact-reference: "digitalocean-app 94345784-cb7c-43e6-be1f-6d380f95eeb2 deployment ${{ steps.trigger.outputs.deployment-id }}"
+          checks: |
+            deploy-active=passed
+            live-http-200=passed
+          evidence-uri: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      # Publishing to a branch of this public repository lets the consumer read the
+      # record anonymously: `conxian-business` holds no credential for this repository.
+      # The branch is not `main`, so it cannot re-trigger this deploy.
+      - name: Publish the manifest to the deployment-manifests branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan deployment-manifests-publish
+          git rm -rf . --quiet
+          mkdir -p manifests
+          cp "${RUNNER_TEMP}"/manifests/*.json manifests/
+          git add manifests
+          git commit --quiet -m "deployment manifest: org-site ${GITHUB_SHA}"
+          git push --force origin HEAD:deployment-manifests
