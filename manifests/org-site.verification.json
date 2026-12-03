@@ -1,0 +1,25 @@
+{
+  "resultVersion": "1.0.0",
+  "manifestRef": "org-site.json",
+  "timestamp": "2026-12-03T21:39:10Z",
+  "verifier": "deploy-do.yml",
+  "outcome": "passed",
+  "checks": [
+    {
+      "name": "deploy-active",
+      "status": "passed",
+      "evidence": {
+        "type": "artifact-uri",
+        "uri": "https://github.com/Conxian/conxian-org-site/actions/runs/47208626128"
+      }
+    },
+    {
+      "name": "live-http-200",
+      "status": "passed",
+      "evidence": {
+        "type": "artifact-uri",
+        "uri": "https://github.com/Conxian/conxian-org-site/actions/runs/47208626128"
+      }
+    }
+  ]
+}
