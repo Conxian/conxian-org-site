@@ -47,6 +47,12 @@ jobs:
       - name: Build Astro Protocol Portal
         run: pnpm build
 
+      - name: Test the internal-link checker
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Check internal links in the built output
+        run: python3 scripts/check_internal_links.py dist
+
       - name: Build production Docker image
         run: docker build --tag conxian-org-site:ci .
 
