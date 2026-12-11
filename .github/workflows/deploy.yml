@@ -99,7 +99,10 @@ jobs:
           if [ -z "${body}" ]; then
             echo "::error::${LIVE_URL} returned an empty body"; exit 1
           fi
-          echo "live surface answered with $(printf '%s' "${body}" | wc -c) bytes"
+          if ! grep -q 'data-conxian-surface="org-site"' <<<"${body}"; then
+            echo "::error::${LIVE_URL} does not contain the org-site build marker"; exit 1
+          fi
+          echo "live surface answered with $(printf '%s' "${body}" | wc -c) bytes and the expected marker"
 
       - name: Archive the deployed tree
         id: archive
